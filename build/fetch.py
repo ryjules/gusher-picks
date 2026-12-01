@@ -3971,7 +3971,7 @@ def cap_threes_day(key):
 #   NBA: unders 22-18 +4.3u, underdog spreads 4-2 (favorite spreads 3-9, overs 10-10, moneylines 5-5: not bet)
 BET_MENU = {
     "nfl": {("spread", "fav"), ("total", "over"), ("moneyline", None), ("total", "under")},
-    "cbb": {("total", "under"), ("spread", "fav")},
+    # cbb: every bet type (Dec 1, by request: overs 11-10, underdog spreads 3-2, moneylines 2-2 haven't been losing)
     "cfb": {("total", "under"), ("spread", "fav")},
     "nba": {("total", "under"), ("spread", "dog")},
 }
