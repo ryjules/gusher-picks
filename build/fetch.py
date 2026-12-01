@@ -1272,12 +1272,19 @@ def nba_props_on_paper():
     done = [e for e in picks if e.get("league") == "nba" and e.get("paper") and e.get("result") in ("W", "L") and e.get("date", "") >= since]
     pay = lambda pr: 100 / abs(pr) if pr < 0 else pr / 100
     units = sum(pay(e.get("price") or -110) if e["result"] == "W" else -1 for e in done)
-    on_paper = not (len(done) >= 30 and units > 0)
+    days = sorted({e["date"] for e in done})
+    span = (datetime.fromisoformat(days[-1]) - datetime.fromisoformat(days[0])).days if days else 0
+    # Dec 1: one big night (Nov 27, 42-19) met the old 30-pick bar and brought props back after a day. Now it takes
+    # 2+ weeks and 10+ slates of paper picks, in profit, and nothing changes before the freeze ends (Dec 15).
+    on_paper = not (len(done) >= 30 and len(days) >= 10 and span >= 14 and units > 0
+                    and datetime.now(ET).strftime("%Y-%m-%d") >= MODEL_FREEZE_UNTIL)
     print("nba props:", "paper" if on_paper else "BETS (paper record profitable)", len(done), "graded", round(units, 2), "u", file=sys.stderr)
     return on_paper
 
 
+MODEL_FREEZE_UNTIL = "2026-12-15"  # Dec 1 (by request): no rule changes until then; results build on a stable model
 NBA_PAPER = nba_props_on_paper()
+PAPER_PROPS = ("nfl",)  # Dec 1: NFL props are paper picks too (19-21, -2.7u); never bet, tracked with the skipped picks
 PROP_CAL = {"nba": (-0.14, 1.23, 0.108), "nfl": (-0.14, 1.23, 0.108)}  # Nov 24 fit (NBA, 2,288 priced props; NFL uses it too, too few to fit alone)
 NBA_PROP_EDGE_MIN = 0.04  # Nov 24 (by request): back to the original 4% bar (was 6% from Nov 15)
 PROP_EDGE_MIN = 0.02  # props on a Kalshi price need 2+ points of edge to be worth that price
@@ -3636,6 +3643,9 @@ def analyze_prop(p, g=None, lg=None):
         # (30+ graded bets at 55%+ and in profit, checked every morning).
         verdict = "Take small"
         tips_.append("Basketball props are half-unit bets until the model shows an edge over a bigger sample.")
+    if lg in PAPER_PROPS and verdict.startswith("Take"):
+        against.append(f"{lg.upper()} props are on paper (Dec 1 bet menu): this would be a bet, so it's tracked, but it isn't bet or counted in the P&L.")
+        return {"verdict": "Fade", "paper": True, "why": why, "against": against, "warn": warn, "tips": tips_}
     if lg == "nba" and NBA_PAPER and verdict.startswith("Take"):
         # Nov 26 (by request): NBA props are paper picks, chosen by the Nov 1 rules, until they're profitable on paper.
         against.append("NBA props are on paper right now (Nov 1 rules): this would be a bet, so it's tracked, but it isn't bet or counted in "
@@ -3854,6 +3864,7 @@ def attach_analysis():
         if key in ("nba", "nfl"):
             cap_props_day(key)  # Nov 24: at most MAX_PROPS_PER_DAY prop bets a day
         cap_small_bets(key)
+        apply_bet_menu(key)  # Dec 1: only the bet types with a winning season record are bet
         if SPORT[key] == "fb":
             top_large(key)
 
@@ -3950,6 +3961,49 @@ def cap_threes_day(key):
             p["analysis"]["verdict"] = "Fade"
             p["analysis"].setdefault("against", []).append(
                 f"Already {NBA_3PT_PER_DAY} 3-pointer bets today: they ride the same shooting luck, so only the strongest {NBA_3PT_PER_DAY} are bets.")
+
+
+# Dec 1 (by request): the bet types each sport bets, from the season record by type (Oct 31-Nov 30). Everything else
+# still shows, as a Lean, and is graded with the skipped picks so it can earn its way back.
+#   NFL: favorite spreads 13-4 +8.8u, overs 5-0, moneylines 6-2; unders 5-5 stay small bets
+#   College basketball: unders 27-18 +6.3u, favorite spreads 19-14 +1.7u
+#   College football: unders 32-26 +8.3u, favorite spreads 20-15 +1.5u (moneylines 9-10 -5.9u, overs 16-15: not bet)
+#   NBA: unders 22-18 +4.3u, underdog spreads 4-2 (favorite spreads 3-9, overs 10-10, moneylines 5-5: not bet)
+BET_MENU = {
+    "nfl": {("spread", "fav"), ("total", "over"), ("moneyline", None), ("total", "under")},
+    "cbb": {("total", "under"), ("spread", "fav")},
+    "cfb": {("total", "under"), ("spread", "fav")},
+    "nba": {("total", "under"), ("spread", "dog")},
+}
+SMALL_ONLY = {("nfl", "total", "under")}
+
+
+def apply_bet_menu(key):
+    menu = BET_MENU.get(key)
+    if menu is None:
+        return
+    for g in OUT_DATA.get(key) or []:
+        if g.get("state") != "pre":
+            continue
+        for kind, a in (g.get("analysis") or {}).items():
+            if not a or not str(a.get("verdict", "")).startswith("Take"):
+                continue
+            side = side_of(g, kind)
+            if kind == "total":
+                sub = side
+            elif kind == "spread":
+                sn = (g.get("lines") or {}).get("spreadNum")
+                lay = None if sn is None else (sn if side == "home" else -sn)
+                sub = "fav" if lay is not None and lay < 0 else "dog"
+            else:
+                sub = None
+            if (kind, sub) not in menu:
+                a["verdict"] = "Fade"
+                a.setdefault("against", []).append(
+                    f"Not on the {key.upper()} bet menu (Dec 1): this bet type hasn't won over the season, so it shows as a Lean and is tracked, not bet.")
+            elif (key, kind, sub) in SMALL_ONLY and a["verdict"] != "Take small":
+                a["verdict"] = "Take small"
+                a.setdefault("warn", []).append("NFL unders are about even this season (5-5), so they're small bets.")
 
 
 def cap_small_bets(key):
