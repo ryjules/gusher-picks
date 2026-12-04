@@ -3677,16 +3677,18 @@ def one_prop_per_player(g):
     """A player's props move together (one bad night sinks his points, PRA and Pts+Reb at once), so only his
     best-scoring prop stays a Take; the rest become Fades."""
     best = {}
+    live = lambda a_: a_ and (a_["verdict"].startswith("Take") or a_.get("paper"))  # Dec 4: paper picks too (Castle had 4)
     for p in g.get("props") or []:
         a = p.get("analysis")
-        if a and a["verdict"].startswith("Take"):
+        if live(a):
             k = p.get("pid")
             if k not in best or p["score"] > best[k]["score"]:
                 best[k] = p
     for p in g.get("props") or []:
         a = p.get("analysis")
-        if a and a["verdict"].startswith("Take") and best.get(p.get("pid")) is not p:
+        if live(a) and best.get(p.get("pid")) is not p:
             a["verdict"] = "Fade"
+            a.pop("paper", None)
             a["against"].append(f"Already playing his {best[p['pid']]['cat']} prop: one bet per player, since his numbers move together.")
 
 
@@ -4238,6 +4240,8 @@ def update_history(path_in, path_out):
                 old = hist.get(ppid)
                 if a and old and not old.get("result") and old.get("verdict") in TAKES and a["verdict"] not in TAKES:
                     old["verdict"], old["stake"] = a["verdict"], 1  # dropped before kickoff
+                if a and old and not old.get("result") and old.get("paper") and not a.get("paper"):
+                    old.pop("paper", None)  # Dec 4: no longer a paper pick (one per player) before tip-off
                 if BACKFILL or not a or (a["verdict"] not in TAKES and not a.get("paper")) or p["score"] < 7 or p.get("flag"):
                     continue  # (a rebuilt day has no live prop prices, so its props are not logged)
                 pid = f"{lg}-{g['id']}-{p['pid']}-{re.sub('[^A-Za-z0-9]', '', p['cat'])}"
