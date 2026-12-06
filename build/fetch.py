@@ -3867,6 +3867,8 @@ def attach_analysis():
             cap_props_day(key)  # Nov 24: at most MAX_PROPS_PER_DAY prop bets a day
         cap_small_bets(key)
         apply_bet_menu(key)  # Dec 1: only the bet types with a winning season record are bet
+        for g in OUT_DATA.get(key) or []:
+            one_side_bet(g)  # Dec 5: never a moneyline and a spread on the same team
         if SPORT[key] == "fb":
             top_large(key)
 
@@ -3978,6 +3980,23 @@ BET_MENU = {
     "nba": {("total", "under"), ("spread", "dog")},
 }
 SMALL_ONLY = {("nfl", "total", "under")}
+
+
+def one_side_bet(g):
+    """Dec 5 (by request): a moneyline and a spread on the same team win or lose together (Western Michigan, both lost by
+    20), so only the stronger of the two is bet."""
+    if g.get("state") != "pre":
+        return
+    an, conf = g.get("analysis") or {}, g.get("confidence") or {}
+    ml, sp = an.get("moneyline"), an.get("spread")
+    if not ml or not sp or not str(ml.get("verdict", "")).startswith("Take") or not str(sp.get("verdict", "")).startswith("Take"):
+        return
+    if side_of(g, "moneyline") != side_of(g, "spread"):
+        return
+    keep_sp = (conf.get("spread") or [0])[0] >= (conf.get("moneyline") or [0])[0]
+    drop, kept = (ml, "spread") if keep_sp else (sp, "moneyline")
+    drop["verdict"] = "Fade"
+    drop.setdefault("against", []).append(f"Already betting this team on the {kept}: one bet per team per game, since they win or lose together.")
 
 
 def apply_bet_menu(key):
