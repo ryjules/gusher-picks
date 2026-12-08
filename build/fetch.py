@@ -1994,16 +1994,18 @@ def run_basketball(lg, key, start, groups):
         # so college numbers use Division I opponents only (closer to the market: 0.49 -> 0.58 correlation with lines).
         d1_ = get(f"{BB}/{lg}/teams?groups=50&limit=500", "cbb_d1_teams.json") or {}
         d1_set = {t["team"]["id"] for sp in d1_.get("sports", []) for l_ in sp.get("leagues", []) for t in l_.get("teams", [])}
+    games_all = games  # Dec 8 (by request): the stats on the sheet include non-Division I opponents, like JD's sheets
+    if key == "cbb":
         if len(d1_set) > 300:
-            games = [g for g in games if all(t in d1_set for t in g["teams"])]
-            print(lg, "D1-vs-D1 games", len(games), file=sys.stderr)
+            games = [g for g in games if all(t in d1_set for t in g["teams"])]  # ratings (price model) stay D1-vs-D1
+            print(lg, "D1-vs-D1 games", len(games), "of", len(games_all), file=sys.stderr)
     counts = {}
-    for g in games:
+    for g in games_all:
         for t in g["teams"]:
             counts[t] = counts.get(t, 0) + 1
     # Stats show after a team's first game; college picks wait for 3 games each (see CBB_MIN_GAMES below).
     teams_in = {t for t, c in counts.items() if c >= 1}
-    per_team = {t: [g for g in games if t in g["teams"]] for t in teams_in}
+    per_team = {t: [g for g in games_all if t in g["teams"]] for t in teams_in}
     agg = {t: {"season": bb_window(gl, t), "home": bb_window([g for g in gl if g["teams"][t]["ha"] == "home" and not g["neutral"]], t),
                "away": bb_window([g for g in gl if g["teams"][t]["ha"] == "away" and not g["neutral"]], t),
                "l10": bb_window(gl[-10:], t), "l5": bb_window(gl[-5:], t, per_game_pct=True)} for t, gl in per_team.items() if gl}
@@ -2017,13 +2019,14 @@ def run_basketball(lg, key, start, groups):
         rk_agg = agg
     ranks = {k: rank_map({t: a["l5"].get(k) for t, a in rk_agg.items()}, hb) for _, _, k, hb, _ in BB_ROWS}
     nteams = len(rk_agg)
-    mu, hfa, rat = fit_ratings(games, key, teams_in, CBB_CONF if key == "cbb" else None) if games else (0, 0, {})
+    rated_in = {t for g in games for t in g["teams"]} & teams_in  # ratings only for teams with games in the rating set
+    mu, hfa, rat = fit_ratings(games, key, rated_in, CBB_CONF if key == "cbb" else None) if games else (0, 0, {})
     net = {t: rat[t][0] + rat[t][1] for t in agg if t in rat}
     srank = {"off": rank_map({t: a["season"].get("ortg") for t, a in rk_agg.items()}, True),
              "def": rank_map({t: a["season"].get("drtg") for t, a in rk_agg.items()}, False),
              "overall": rank_map({t: v for t, v in net.items() if t in rk_agg}, True),
              # strength of schedule over the last 5: average opponent rating, 1st = toughest
-             "sos": rank_map({t: sum(net.get(next(k for k in g["teams"] if k != t), 0) for g in gl[-5:]) / max(1, len(gl[-5:]))
+             "sos": rank_map({t: sum(net.get(next(k for k in g["teams"] if k != t), min(net.values()) if net else 0) for g in gl[-5:]) / max(1, len(gl[-5:]))
                               for t, gl in per_team.items() if gl and t in rk_agg}, True)}
     sigma, unit = (12.0, 0.45) if key == "nba" else (11.0, 0.6)
     tvk = None  # Torvik blocks automated downloads from GitHub's servers (403, Nov 9), so it's off; see torvik_ratings
