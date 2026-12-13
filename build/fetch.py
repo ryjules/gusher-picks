@@ -3985,7 +3985,7 @@ def cap_threes_day(key):
 BET_MENU = {
     "nfl": {("spread", "fav"), ("total", "over"), ("moneyline", None), ("total", "under")},
     # cbb: every bet type (Dec 1, by request: overs 11-10, underdog spreads 3-2, moneylines 2-2 haven't been losing)
-    "cfb": {("total", "under"), ("spread", "fav")},
+    "cfb": {("total", "under"), ("spread", "fav"), ("spread", "dog")},  # Dec 13 (by request): underdog spreads too (PSU +3)
     "nba": {("total", "under"), ("spread", "dog")},
 }
 SMALL_ONLY = {("nfl", "total", "under")}
