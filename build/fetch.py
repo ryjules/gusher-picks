@@ -260,6 +260,9 @@ def bet_record(gl, tid):
     return rec
 
 
+REG_WEEKS = {"college-football": 16, "nfl": 18}  # regular-season weeks loaded once the postseason starts
+
+
 def scoreboard(lg, week):
     q = f"groups=80&limit=400&week={week}&seasontype=2" if lg == "college-football" else f"week={week}&seasontype=2"
     return get(f"{BASE}/{lg}/scoreboard?{q}", f"sb_{lg}_{week}.json" if week < CUR[lg] else None)
@@ -337,6 +340,8 @@ def fit_ratings(games, lg, universe=None, conf=None):
     Opponents outside the universe (FCS teams on an FBS schedule) share one pooled rating,
     so a cupcake win counts as beating a weak team instead of inflating home-field advantage.
     """
+    if not games:
+        return 0.0, 0.0, {}  # Dec 13: no completed games (e.g. the first bowl week) must not crash the build
     key = lambda t: t if universe is None or t in universe else "_other"
     teams = sorted({key(t) for g in games for t in g["teams"]})
     idx = {t: i for i, t in enumerate(teams)}
@@ -1468,11 +1473,12 @@ CUR = {}
 OUT_DATA = {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ")}
 for lg, key in [("college-football", "cfb"), ("nfl", "nfl")]:
     cur = get(f"{BASE}/{lg}/scoreboard" + ("?groups=80&limit=400" if lg == "college-football" else ""))
-    CUR[lg] = cur["week"]["number"]
+    post = ((cur.get("season") or {}).get("type") == 3)  # Dec 13: bowls/playoffs, the default scoreboard is the postseason
+    CUR[lg] = (REG_WEEKS[lg] + 1) if post else cur["week"]["number"]
     events = {}
     fbs = set()
     for w in range(1, CUR[lg] + 1):
-        sb = scoreboard(lg, w) if w < CUR[lg] else cur
+        sb = scoreboard(lg, w) if w < CUR[lg] else cur  # in the postseason: every regular-season week, then the bowl games
         for e in (sb or {}).get("events", []):
             events[e["id"]] = e
             if lg == "college-football":
@@ -1536,7 +1542,7 @@ for lg, key in [("college-football", "cfb"), ("nfl", "nfl")]:
     sigma = 13.5 if key == "nfl" else 15.5
 
     slate_events = cur["events"]
-    if key == "cfb" and not BACKFILL and slate_events and all((e.get("status") or {}).get("type", {}).get("completed") for e in slate_events):
+    if key == "cfb" and not BACKFILL and not post and slate_events and all((e.get("status") or {}).get("type", {}).get("completed") for e in slate_events):
         # Nov 8: ESPN keeps showing a finished week until midweek; move the board to next week's games (MAC Tuesday on).
         nxt = get(f"{BASE}/{lg}/scoreboard?groups=80&limit=400&week={CUR[lg] + 1}&seasontype=2") or {}
         if nxt.get("events"):
