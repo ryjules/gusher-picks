@@ -2518,10 +2518,10 @@ DEF_NAME = {"scoring": "scoring defense", "passing": "pass defense", "rushing": 
             "paint scoring": "paint defense"}
 
 
-SOS_W = {"cfb": 0.25, "nfl": 0.25, "nba": 0.75, "cbb": 1.5}  # cbb 0.4 -> 1.5 (Nov 11): early college schedules swing the stats  # most strength the schedule can add or take (football's power rating already credits schedule)
+SOS_W = {"cfb": 0.25, "nfl": 0.25, "nba": 0.75, "cbb": 0.75}  # cbb 0.4 -> 1.5 (Nov 11) -> 0.75 (Dec 14): over 857 graded games the team with the tougher schedule covered 51.7% (50.7% at 10+ point gaps): the lines already price schedule  # most strength the schedule can add or take (football's power rating already credits schedule)
 SOS_DEAD = {"cbb": 3.0}  # college basketball: schedule gaps under this many points per game are ignored
 SOS_SCALE = {"cfb": 12.0, "nfl": 6.0, "nba": 6.0, "cbb": 8.0}  # schedule gap (points per game) that earns the full weight
-SOS_CAP_CBB = 0.8  # college basketball: the schedule can move the read much more (Nov 11)
+SOS_CAP_CBB = 0.35  # college basketball: back to the same cap as other sports (Dec 14, was 0.8 from Nov 11)
 SOS_CAP = 0.35  # the schedule never moves the read by more than this share of what the stats show
 
 
