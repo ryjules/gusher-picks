@@ -196,6 +196,18 @@ td.rank { font-weight: 700; }
 .lines div.lc span { white-space: nowrap; }
 .lines div.lc b { justify-self: end; }
 .lines div.lc small { grid-column: 1 / -1; justify-self: end; font: 600 .74rem var(--f-body); color: var(--muted); white-space: nowrap; }
+.lines div.lc.tipc { position: relative; cursor: help; outline: none; }
+.lines div.lc.tipc > b { text-decoration: underline dotted var(--muted); text-underline-offset: 5px; text-decoration-thickness: 2px; }
+.lines .rtip { display: none; position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 30; width: 330px; background: var(--board); border: 1px solid var(--teal); border-radius: 6px; padding: 10px 12px; box-shadow: 0 10px 28px rgba(0,0,0,.5); cursor: default; }
+.lines .rtip.left { left: 8px; transform: none; }
+.lines .rtip.right { left: auto; right: 8px; transform: none; }
+.lines div.lc.tipc:hover .rtip, .lines div.lc.tipc:focus .rtip, .lines div.lc.tipc:focus-within .rtip { display: block; }
+.lines .rtip h4 { margin: 0 0 6px; font: 800 .74rem var(--f-display); letter-spacing: .07em; text-transform: uppercase; color: var(--cyan); }
+.lines .rtip p { display: flex; justify-content: space-between; gap: 12px; margin: 0; padding: 3px 0; }
+.lines .rtip span { font: 600 .82rem var(--f-body); letter-spacing: 0; text-transform: none; color: var(--muted); white-space: normal; }
+.lines .rtip b { font: 700 .88rem var(--f-body); color: var(--ink); text-decoration: none; white-space: nowrap; justify-self: auto; }
+.lines .rtip p.lean { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
+.lines .rtip p.lean.on b { color: var(--gold); }
 tr.xrow { cursor: pointer; }
 button.xp { margin-left: 6px; background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 4px; padding: 2px 7px; cursor: pointer; font-size: .8rem; }
 tr.logrow > td { padding: 4px 8px 12px; background: rgba(255, 255, 255, .02); }
@@ -595,10 +607,44 @@ function confCell(g, kind, label, c) {
   return `<div><span>${label}</span><b class="${cls}">${shown(score, kind, league, g).toFixed(1)}</b><em class="${cls}">${esc(call)}</em>${an ? vchipA(an) : ''}${parts}${canAdd ? `<button type="button" class="add" data-add="${kind}" data-g="${esc(g.id)}">+ Track</button>` : ''}</div>`;
 }
 
-function lineCell(label, cur, open, kal) {
+function lineCell(label, cur, open, kal, tip, pos) {
   const moved = open && cur && String(open).replace('+', '') !== String(cur).replace('+', '').replace('PK', '0');
   const sub = [moved ? `Open ${esc(open)}` : '', kal && kal.odds ? `Kalshi ${kal.label ? kal.label + ' ' : ''}${Math.round(kal.p * 100)}% (${esc(kal.odds)})` : ''].filter(Boolean).join(' · ');
-  return `<div class="lc"><span>${esc(label)}</span><b>${esc(cur)}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const t = tip ? `<aside class="rtip ${pos || ''}" role="tooltip">${tip}</aside>` : '';
+  return `<div class="lc${tip ? ' tipc' : ''}"${tip ? ' tabindex="0"' : ''}><span>${esc(label)}</span><b>${esc(cur)}</b>${sub ? `<small>${sub}</small>` : ''}${t}</div>`;
+}
+
+// Hover ranges (JD's L5 range): what the two offenses score and what the two defenses allow, over the last 5 games
+// (last 3 in football), side by side with the line. Raw stats: no schedule or injury adjustment.
+const HFA_PTS = { cfb: 2.5, nfl: 1.5, nba: 2.5, cbb: 3.5 };
+function rangeTips(g, L, R) {
+  const rows = (g.sections || []).flatMap(s => s.rows || []);
+  const off = rows.find(r => r[0] === 'PPG'), def = rows.find(r => r[0] === 'Opp PPG' || r[0] === 'PPG/A');
+  if (!off || !def) return {};
+  const aP = off[1][3], hP = off[2][1], aA = def[1][3], hA = def[2][1];
+  if ([aP, hP, aA, hA].some(v => v == null)) return {};
+  const win = LEAGUES[league].sport === 'bb' ? 'Last 5' : 'Last 3', f = v => v.toFixed(1);
+  const row = (k, v) => `<p><span>${k}</span><b>${v}</b></p>`;
+  const out = {}, ln = g.lines || {};
+  const T = pnum0(ln.totalNum);
+  if (T != null) {
+    const sc = aP + hP, al = aA + hA, lo = Math.min(sc, al), hi = Math.max(sc, al);
+    const lean = T < lo ? `Over · ${f(lo - T)} below the range` : T > hi ? `Under · ${f(T - hi)} above the range` : 'In range: no lean';
+    out.total = `<h4>${win} range · total</h4>${row(`Scored: ${esc(L.abbr)} ${f(aP)} + ${esc(R.abbr)} ${f(hP)}`, f(sc))}${row(`Allowed: ${esc(L.abbr)} ${f(aA)} + ${esc(R.abbr)} ${f(hA)}`, f(al))}`
+      + `${row('Range', `${f(lo)} – ${f(hi)}`)}${row('Total', f(T))}<p class="lean ${T < lo || T > hi ? 'on' : ''}"><span>Lean</span><b>${lean}</b></p>`;
+  }
+  const sp = pnum0(ln.spreadNum);
+  if (sp != null) {
+    const hfa = g.neutral ? 0 : (HFA_PTS[league] || 0);
+    const m1 = hP - aP + hfa, m2 = aA - hA + hfa, lo = Math.min(m1, m2), hi = Math.max(m1, m2), imp = -sp;  // home team's margin
+    const by = m => Math.abs(m) < 0.05 ? 'even' : m > 0 ? `${esc(R.abbr)} by ${f(m)}` : `${esc(L.abbr)} by ${f(-m)}`;
+    const lean = imp < lo ? `${esc(R.abbr)} ${fmtSp(sp)} · ${f(lo - imp)} cushion` : imp > hi ? `${esc(L.abbr)} ${fmtSp(-sp)} · ${f(imp - hi)} cushion` : 'In range: no lean';
+    out.spread = `<h4>${win} range · margin</h4>${row(`By scoring: ${esc(R.abbr)} ${f(hP)} vs ${esc(L.abbr)} ${f(aP)}`, by(hP - aP))}`
+      + `${row(`By defense: ${esc(R.abbr)} allows ${f(hA)}, ${esc(L.abbr)} ${f(aA)}`, by(aA - hA))}`
+      + `${hfa ? row(`Home court (${esc(R.abbr)})`, `+${f(hfa)}`) : row('Neutral site', 'no home edge')}`
+      + `${row('Range', `${by(lo)} to ${by(hi)}`)}${row('Line', by(imp))}<p class="lean ${imp < lo || imp > hi ? 'on' : ''}"><span>Lean</span><b>${lean}</b></p>`;
+  }
+  return out;
 }
 const stripVal = (v, L, R) => Array.isArray(v) ? `${esc(L.abbr)} ${ord(v[0])} / ${esc(R.abbr)} ${ord(v[1])}` : esc(v);
 
@@ -638,7 +684,7 @@ function stHtml(g) {
 }
 function render(g) {
   current[league] = g.id;
-  const L = g.away, R = g.home, c = g.confidence, ln = g.lines, op = ln.open || {}, k = g.kalshi || {};
+  const L = g.away, R = g.home, c = g.confidence, ln = g.lines, op = ln.open || {}, k = g.kalshi || {}, rt = rangeTips(g, L, R);
   let banner = bannerHtml(g);
   const strip = g.strip || [['Date / Time', g.date], ['Location', g.location + (g.neutral ? ' (neutral)' : '')], ['Weather', g.weather], ['Surface', g.surface],
     ['Off Rank', g.offRank], ['Def Rank', g.defRank], ['Overall Rank', g.overallRank]];
@@ -652,11 +698,11 @@ function render(g) {
     <div class="teams">${teamBlock(L, 'home')}${teamBlock(R, 'away')}</div>
     <div class="strip" style="grid-template-columns:repeat(${strip.length}, minmax(0, 1fr))">${strip.map(([k, v]) => `<div><span>${esc(k)}</span><b>${stripVal(v, L, R)}</b></div>`).join('')}</div>
     <div class="lines">
-      ${lineCell(`${L.abbr} Line`, ln.awaySpread, op.awaySpread, k.spread?.away)}
+      ${lineCell(`${L.abbr} Line`, ln.awaySpread, op.awaySpread, k.spread?.away, rt.spread, 'left')}
       ${lineCell(`${L.abbr} ML`, ln.awayML, op.awayML, k.ml?.away)}
-      ${lineCell('Total', ln.total, op.total, k.total ? { p: k.total.over.p, odds: k.total.over.odds, label: 'Over' } : null)}
+      ${lineCell('Total', ln.total, op.total, k.total ? { p: k.total.over.p, odds: k.total.over.odds, label: 'Over' } : null, rt.total)}
       ${lineCell(`${R.abbr} ML`, ln.homeML, op.homeML, k.ml?.home)}
-      ${lineCell(`${R.abbr} Line`, ln.homeSpread, op.homeSpread, k.spread?.home)}
+      ${lineCell(`${R.abbr} Line`, ln.homeSpread, op.homeSpread, k.spread?.home, rt.spread, 'right')}
     </div>
     ${g.sections.map(s => section(g, L, R, s)).join('')}
     ${c ? `<div class="conf-h"><span><span class="ball"></span>Statistical Confidence Levels</span><small>Model ratings · lines from ${esc(ln.book || 'ESPN')}</small></div>
