@@ -4214,8 +4214,19 @@ def update_history(path_in, path_out):
             if g.get("state") == "pre":
                 snaps[key] = {"at": now, "day": game_day(g), **{k: g[k] for k in FROZEN if k in g}}
             elif key in snaps:
+                cur_a, cur_h = (g.get("away") or {}).get("id"), (g.get("home") or {}).get("id")
                 g.update({k: v for k, v in snaps[key].items() if k in FROZEN})
                 g["frozen"] = snaps[key]["at"]
+                if cur_a and cur_h and g["away"].get("id") == cur_h and g["home"].get("id") == cur_a:
+                    # Dec 19 (SYR-PROV in Boston): ESPN flipped home and away at a neutral site after the pregame
+                    # snapshot. The picks keep the snapshot's sides, so the live score, final and grading are
+                    # flipped to match them; otherwise SYR +3.5 would be graded as PROV +3.5.
+                    for k in ("score", "final"):
+                        if isinstance(g.get(k), dict):
+                            g[k]["away"], g[k]["home"] = g[k].get("home"), g[k].get("away")
+                    f = FIN.get(lg, {}).get(g["id"])
+                    if f:
+                        f["away"], f["home"] = f["home"], f["away"]
     # Started games are back on the board now, so the daily 3-pointer cap can count them (Nov 15).
     cap_threes_day("nba")
     for lg_ in ("nba", "nfl"):

@@ -1892,6 +1892,9 @@ const SCOREBOARD = { cfb: 'football/college-football/scoreboard?groups=80&limit=
   nba: 'basketball/nba/scoreboard', cbb: 'basketball/mens-college-basketball/scoreboard?groups=50&limit=300' };
 let liveAt = null;
 const SUMMARY = { cfb: 'football/college-football', nfl: 'football/nfl', nba: 'basketball/nba', cbb: 'basketball/mens-college-basketball' };
+// Match ESPN's teams to the board by team id, not ESPN's home/away label: at neutral sites ESPN can flip them
+// after our pregame snapshot (SYR-PROV, Dec 19), which put each score on the wrong team.
+const espnSide = (g, c) => { const id = String(((c || {}).team || {}).id || ''); return id && id === String(g.home.id) ? 'home' : id && id === String(g.away.id) ? 'away' : c.homeAway; };
 // A game that just ended: read its box score so picks grade now instead of at the next rebuild.
 async function fetchFinal(lg, g) {
   if (g._finalTry && Date.now() - g._finalTry < 120000) return false;
@@ -1904,7 +1907,7 @@ async function fetchFinal(lg, g) {
   } catch (e) { return false; }
   const comp = ((d.header || {}).competitions || [])[0] || {};
   if (!(((comp.status || {}).type || {}).completed)) return false;
-  const sc = {}; for (const c of comp.competitors || []) sc[c.homeAway] = +c.score;
+  const sc = {}; for (const c of comp.competitors || []) sc[espnSide(g, c)] = +c.score;
   g.final = { away: sc.away, home: sc.home, players: parseBox(d, lg) };
   return true;
 }
@@ -1987,7 +1990,7 @@ async function pollScores() {
       const g = games.find(x => x.id === ev.id);
       if (!g) continue;
       const comp = (ev.competitions || [])[0] || {}, side = {};
-      for (const c of comp.competitors || []) side[c.homeAway] = c.score;
+      for (const c of comp.competitors || []) side[espnSide(g, c)] = c.score;
       const st = (ev.status || {}).type || {};
       const state = st.state || g.state, detail = st.shortDetail || st.detail || '';
       const score = { away: side.away ?? '', home: side.home ?? '', detail };
