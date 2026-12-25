@@ -3876,6 +3876,8 @@ def attach_analysis():
             cap_props_day(key)  # Nov 24: at most MAX_PROPS_PER_DAY prop bets a day
         cap_small_bets(key)
         apply_bet_menu(key)  # Dec 1: only the bet types with a winning season record are bet
+        if key == "nba":
+            nba_mid_bets()  # Dec 25: the mid-score NBA picks that won before and after Dec 1 are small bets
         for g in OUT_DATA.get(key) or []:
             one_side_bet(g)  # Dec 5: never a moneyline and a spread on the same team
         if SPORT[key] == "fb":
@@ -4034,6 +4036,48 @@ def apply_bet_menu(key):
             elif (key, kind, sub) in SMALL_ONLY and a["verdict"] != "Take small":
                 a["verdict"] = "Take small"
                 a.setdefault("warn", []).append("NFL unders are about even this season (5-5), so they're small bets.")
+
+
+# Dec 25 (by request: "bet more NBA, use good judgement"). Graded NBA game picks Oct 31 - Dec 23, at 1 unit flat. Only the
+# groups that won both before and after Dec 1 are added, all as small bets:
+#   unders scoring 5-6.9: 19-10, then 25-14 (44-24, +15.9u)
+#   overs scoring 5-6.9: 15-12, then 18-8 (33-20, +10.0u)
+#   underdog spreads scoring 4-4.9: 8-2, then 5-1 (13-3, +8.9u)
+# Unders scoring 7+ (the old menu bet) were 20-19, then 7-11 (-5.8u), so they drop to small bets. Favorite spreads lose at
+# every score (26-42) and stay off; moneylines win often but heavy prices leave about nothing, so they stay off too.
+NBA_MID_BETS = {("total", "under"): (5.0, 7.0), ("total", "over"): (5.0, 7.0), ("spread", "dog"): (4.0, 5.0)}
+
+
+def nba_mid_bets():
+    for g in OUT_DATA.get("nba") or []:
+        if g.get("state") != "pre":
+            continue
+        for kind, a in (g.get("analysis") or {}).items():
+            if not a or kind == "moneyline":
+                continue
+            side = side_of(g, kind)
+            if kind == "total":
+                sub = side
+            else:
+                sn = (g.get("lines") or {}).get("spreadNum")
+                if sn is None:
+                    continue
+                lay = sn if side == "home" else -sn
+                sub = "fav" if lay < 0 else "dog"
+            sc = a.get("score")
+            if sc is None:
+                sc = ((g.get("confidence") or {}).get(kind) or [0])[0]
+            rng = NBA_MID_BETS.get((kind, sub))
+            if rng and rng[0] <= sc < rng[1] and not str(a.get("verdict", "")).startswith("Take"):
+                a["verdict"] = "Take small"
+                a.setdefault("why", []).append(
+                    {"under": "NBA unders scoring 5-6.9 are 44-24 this season (winning before and after Dec 1), so this is a small bet.",
+                     "over": "NBA overs scoring 5-6.9 are 33-20 this season (winning before and after Dec 1), so this is a small bet.",
+                     "dog": "NBA underdog spreads scoring 4-4.9 are 13-3 this season (winning before and after Dec 1), so this is a small bet."}[sub])
+            elif (kind, sub) == ("total", "under") and sc >= 7.0 and a.get("verdict") == "Take":
+                a["verdict"] = "Take small"
+                a.setdefault("warn", []).append(
+                    "NBA unders scoring 7+ are 27-30 this season (7-11 since Dec 1): the biggest projected edges have lost, so this is a small bet.")
 
 
 def cap_small_bets(key):
